@@ -5,18 +5,25 @@ import { Check, Clock, ShieldCheck, ArrowLeft, ArrowRight, HelpCircle } from 'lu
 import PublicLayout from '@/components/public/PublicLayout';
 import { getPublicLang } from '@/lib/i18n/get-public-lang';
 import { getPublicPagesDict } from '@/lib/i18n/public-pages';
+import { createClient } from '@/utils/supabase/server';
 
 export const metadata: Metadata = {
   title: 'Pricing | Atelier OS',
   description: 'Simple, transparent pricing for tailoring factories and fashion ateliers with a 48-hour free trial.',
 };
 
-export default function PricingPage() {
+export default async function PricingPage() {
   const lang = getPublicLang();
   const dict = getPublicPagesDict(lang);
   const p = dict.pricing;
   const ArrowIcon = dict.dir === 'rtl' ? ArrowLeft : ArrowRight;
   const paymentUrl = process.env.NEXT_PUBLIC_SHOPIER_PAYMENT_URL;
+
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const isLoggedIn = Boolean(user);
 
   return (
     <PublicLayout>
@@ -37,6 +44,7 @@ export default function PricingPage() {
 
       <section className="pb-16 sm:pb-24 px-4 sm:px-6">
         <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8 items-stretch">
+          {/* الباقة المجانية */}
           <div className="rounded-2xl border border-[#B8CFB3] bg-white p-6 sm:p-8 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-4">
@@ -63,7 +71,7 @@ export default function PricingPage() {
             </div>
 
             <Link
-              href="/register"
+              href={isLoggedIn ? '/workspace' : '/register'}
               className="w-full py-3.5 px-5 rounded-xl border-2 border-[#84A282] text-[#84A282] font-black text-sm text-center hover:bg-[#84A282] hover:text-[#FEFAF3] transition-colors flex items-center justify-center gap-2"
             >
               <span>{p.trialCta}</span>
@@ -71,6 +79,7 @@ export default function PricingPage() {
             </Link>
           </div>
 
+          {/* باقة الاحتراف */}
           <div className="rounded-2xl border-2 border-[#84A282] bg-white p-6 sm:p-8 flex flex-col justify-between relative shadow-sm">
             <div className="absolute -top-3.5 end-6 px-3.5 py-1 rounded-full bg-[#84A282] text-[#FEFAF3] text-xs font-bold">
               {p.proPopular}
@@ -100,7 +109,7 @@ export default function PricingPage() {
               </ul>
             </div>
 
-            {paymentUrl ? (
+            {isLoggedIn && paymentUrl ? (
               <a
                 href={paymentUrl}
                 target="_blank"

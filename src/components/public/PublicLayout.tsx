@@ -3,7 +3,8 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Menu, X } from 'lucide-react';
+import { LayoutDashboard, Menu, User, X } from 'lucide-react';
+import { createClient } from '@/utils/supabase/client';
 import { dictionary, type Locale } from '@/lib/i18n/dictionaries';
 import {
   getPublicPagesDict,
@@ -42,6 +43,12 @@ const FOOTER_TAGLINE: Record<Locale, string> = {
   tr: 'Terzi atölyeleri ve moda evlerinin dijital dönüşümü için özel olarak tasarlanmış işletim sistemi.',
 };
 
+const WORKSPACE_LABEL: Record<Locale, string> = {
+  ar: 'مساحة العمل',
+  en: 'Workspace',
+  tr: 'Çalışma Alanı',
+};
+
 interface PublicLayoutProps {
   children: React.ReactNode;
 }
@@ -49,11 +56,44 @@ interface PublicLayoutProps {
 export default function PublicLayout({ children }: PublicLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lang, setLang] = useState<PublicLang>('ar');
+  const [authUser, setAuthUser] = useState<{ name: string } | null>(null);
   const pathname = usePathname();
   const router = useRouter();
 
   useEffect(() => {
     setLang(readLangCookie());
+
+    const supabase = createClient();
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (user) {
+        const displayName =
+          (user.user_metadata?.full_name as string | undefined) ||
+          user.email?.split('@')[0] ||
+          '';
+        setAuthUser({ name: displayName });
+      } else {
+        setAuthUser(null);
+      }
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        const displayName =
+          (session.user.user_metadata?.full_name as string | undefined) ||
+          session.user.email?.split('@')[0] ||
+          '';
+        setAuthUser({ name: displayName });
+      } else {
+        setAuthUser(null);
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
   const changeLang = (nextLang: PublicLang) => {
@@ -77,7 +117,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
         dir={t.dir}
         className="min-h-screen flex flex-col bg-[#FEFAF3] text-[#1A1B1E] font-sans selection:bg-[#B8CFB3] selection:text-[#1A1B1E] overflow-x-hidden"
       >
-        {/* 1. Header — مطابق تماماً لتصميم الصفحة الرئيسية */}
+        {/* 1. Header */}
         <header className="sticky top-0 z-50 bg-[#FEFAF3]/95 backdrop-blur-lg border-b border-[#E5E0D8]">
           <div className="max-w-7xl mx-auto px-6 md:px-12 h-20 flex items-center justify-between">
             <div className="flex items-center gap-12">
@@ -109,18 +149,36 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
             </div>
 
             <div className="flex items-center gap-4 md:gap-6">
-              <Link
-                href="/login"
-                className="hidden md:block text-base font-bold text-[#1A1B1E] hover:text-[#84A282] transition"
-              >
-                {t.auth.login}
-              </Link>
-              <Link
-                href="/register"
-                className="hidden sm:inline-block text-base font-bold bg-[#84A282] text-white px-7 py-3 rounded-lg hover:bg-[#6c876b] transition shadow-md"
-              >
-                {t.auth.register}
-              </Link>
+              {authUser ? (
+                <>
+                  <div className="hidden md:flex items-center gap-2 text-sm font-bold text-[#1A1B1E]">
+                    <User className="w-4 h-4 text-[#84A282]" />
+                    <span className="max-w-[160px] truncate">{authUser.name}</span>
+                  </div>
+                  <Link
+                    href="/workspace"
+                    className="hidden sm:inline-flex items-center gap-2 text-base font-bold bg-[#84A282] text-white px-6 py-2.5 rounded-lg hover:bg-[#6c876b] transition shadow-md"
+                  >
+                    <LayoutDashboard className="w-4 h-4" />
+                    <span>{WORKSPACE_LABEL[lang]}</span>
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/login"
+                    className="hidden md:block text-base font-bold text-[#1A1B1E] hover:text-[#84A282] transition"
+                  >
+                    {t.auth.login}
+                  </Link>
+                  <Link
+                    href="/register"
+                    className="hidden sm:inline-block text-base font-bold bg-[#84A282] text-white px-7 py-3 rounded-lg hover:bg-[#6c876b] transition shadow-md"
+                  >
+                    {t.auth.register}
+                  </Link>
+                </>
+              )}
 
               {/* زر القائمة للجوال */}
               <button
@@ -162,20 +220,39 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
               </nav>
 
               <div className="pt-3 border-t border-[#E5E0D8] flex flex-col gap-3">
-                <Link
-                  href="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-center px-5 py-3 rounded-lg border border-[#E5E0D8] bg-white text-base font-bold text-[#1A1B1E]"
-                >
-                  {t.auth.login}
-                </Link>
-                <Link
-                  href="/register"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-center px-5 py-3 rounded-lg bg-[#84A282] text-base font-bold text-white shadow-md"
-                >
-                  {t.auth.register}
-                </Link>
+                {authUser ? (
+                  <>
+                    <div className="flex items-center justify-center gap-2 px-4 py-2 text-sm font-bold text-[#1A1B1E]">
+                      <User className="w-4 h-4 text-[#84A282]" />
+                      <span className="truncate">{authUser.name}</span>
+                    </div>
+                    <Link
+                      href="/workspace"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#84A282] text-base font-bold text-white shadow-md"
+                    >
+                      <LayoutDashboard className="w-4 h-4" />
+                      <span>{WORKSPACE_LABEL[lang]}</span>
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="w-full text-center px-5 py-3 rounded-lg border border-[#E5E0D8] bg-white text-base font-bold text-[#1A1B1E]"
+                    >
+                      {t.auth.login}
+                    </Link>
+                    <Link
+                      href="/register"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="w-full text-center px-5 py-3 rounded-lg bg-[#84A282] text-base font-bold text-white shadow-md"
+                    >
+                      {t.auth.register}
+                    </Link>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -184,7 +261,7 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
         {/* المحتوى الرئيسي */}
         <main className="flex-1">{children}</main>
 
-        {/* 2. Fat Footer — مطابق تماماً لتصميم الصفحة الرئيسية مع محوّل اللغة الموحد */}
+        {/* 2. Fat Footer */}
         <footer className="bg-[#FEFAF3] text-[#1A1B1E] pt-24 pb-8 px-6 md:px-12 border-t border-[#E5E0D8]">
           <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-12 mb-16">
             <div className="md:col-span-1">
@@ -211,20 +288,22 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
                 </li>
                 <li>
                   <Link
-                    href="/login"
+                    href={authUser ? '/workspace' : '/login'}
                     className="text-neutral-600 font-medium hover:text-[#84A282] transition"
                   >
-                    {t.auth.login}
+                    {authUser ? WORKSPACE_LABEL[lang] : t.auth.login}
                   </Link>
                 </li>
-                <li>
-                  <Link
-                    href="/register"
-                    className="text-neutral-600 font-medium hover:text-[#84A282] transition"
-                  >
-                    {t.auth.register}
-                  </Link>
-                </li>
+                {!authUser && (
+                  <li>
+                    <Link
+                      href="/register"
+                      className="text-neutral-600 font-medium hover:text-[#84A282] transition"
+                    >
+                      {t.auth.register}
+                    </Link>
+                  </li>
+                )}
               </ul>
             </div>
 

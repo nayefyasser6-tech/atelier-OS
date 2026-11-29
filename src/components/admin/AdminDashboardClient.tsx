@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Mail,
   Lock,
+  KeyRound,
   Palette,
   ArrowRight,
   PanelRightClose,
@@ -26,6 +27,7 @@ import {
   Headphones,
   Globe,
 } from 'lucide-react';
+import { createClient } from '@/utils/supabase/client';
 import {
   createWorkerAction,
   toggleEmbellisherQcAction,
@@ -112,6 +114,59 @@ const LANGUAGE_OPTIONS: { code: FactoryLanguage; label: string; sub: string }[] 
   { code: 'en', label: 'English', sub: 'English (LTR)' },
 ];
 
+const PASSWORD_UI: Record<
+  FactoryLanguage,
+  {
+    title: string;
+    desc: string;
+    newPass: string;
+    confirmPass: string;
+    saveBtn: string;
+    saving: string;
+    tooShort: string;
+    mismatch: string;
+    success: string;
+    error: string;
+  }
+> = {
+  ar: {
+    title: 'كلمة مرور حساب المدير',
+    desc: 'يمكنك تعيين أو تغيير كلمة مرور حسابك لتسجيل الدخول بالبريد الإلكتروني في أي وقت.',
+    newPass: 'كلمة المرور الجديدة (8 أحرف على الأقل)',
+    confirmPass: 'تأكيد كلمة المرور الجديدة',
+    saveBtn: 'حفظ كلمة المرور',
+    saving: 'جاري الحفظ...',
+    tooShort: 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.',
+    mismatch: 'كلمتا المرور غير متطابقتين.',
+    success: 'تم تحديث كلمة المرور بنجاح. يمكنك الآن الدخول بها مع بريدك الإلكتروني.',
+    error: 'تعذر تحديث كلمة المرور. يرجى المحاولة مرة أخرى.',
+  },
+  tr: {
+    title: 'Yönetici Hesap Şifresi',
+    desc: 'İstediğiniz zaman e-posta ile giriş yapabilmek için hesap şifrenizi belirleyebilir veya değiştirebilirsiniz.',
+    newPass: 'Yeni Şifre (en az 8 karakter)',
+    confirmPass: 'Yeni Şifreyi Onayla',
+    saveBtn: 'Şifreyi Kaydet',
+    saving: 'Kaydediliyor...',
+    tooShort: 'Şifre en az 8 karakter olmalıdır.',
+    mismatch: 'Şifreler eşleşmiyor.',
+    success: 'Şifreniz başarıyla güncellendi.',
+    error: 'Şifre güncellenemedi. Lütfen tekrar deneyin.',
+  },
+  en: {
+    title: 'Admin Account Password',
+    desc: 'Set or update your account password so you can sign in with email and password anytime.',
+    newPass: 'New Password (min 8 characters)',
+    confirmPass: 'Confirm New Password',
+    saveBtn: 'Save Password',
+    saving: 'Saving...',
+    tooShort: 'Password must be at least 8 characters long.',
+    mismatch: 'Passwords do not match.',
+    success: 'Password updated successfully.',
+    error: 'Could not update password. Please try again.',
+  },
+};
+
 export default function AdminDashboardClient({
   currentAdminId,
   factory,
@@ -120,7 +175,9 @@ export default function AdminDashboardClient({
   platformNotifications,
 }: AdminDashboardClientProps) {
   const router = useRouter();
-  const { t } = useWorkspaceLang();
+  const { t, lang } = useWorkspaceLang();
+  const passUi = PASSWORD_UI[lang] || PASSWORD_UI.ar;
+  const paymentUrl = process.env.NEXT_PUBLIC_SHOPIER_PAYMENT_URL;
 
   const [activeTab, setActiveTab] = useState<AdminTab>('stats');
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -128,6 +185,14 @@ export default function AdminDashboardClient({
 
   const [selectedLang, setSelectedLang] = useState<FactoryLanguage>(factory.language);
   const [langStatus, setLangStatus] = useState<string | null>(null);
+
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
+  const [passwordLoading, setPasswordLoading] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -245,6 +310,41 @@ export default function AdminDashboardClient({
         setLangStatus(res.error || t.admin.languageError);
       }
     });
+  };
+
+  const handleUpdateAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordMessage(null);
+
+    if (newAdminPassword.length < 8) {
+      setPasswordMessage({ type: 'error', text: passUi.tooShort });
+      return;
+    }
+
+    if (newAdminPassword !== confirmAdminPassword) {
+      setPasswordMessage({ type: 'error', text: passUi.mismatch });
+      return;
+    }
+
+    setPasswordLoading(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.updateUser({
+        password: newAdminPassword,
+      });
+
+      if (error) {
+        setPasswordMessage({ type: 'error', text: passUi.error });
+      } else {
+        setPasswordMessage({ type: 'success', text: passUi.success });
+        setNewAdminPassword('');
+        setConfirmAdminPassword('');
+      }
+    } catch {
+      setPasswordMessage({ type: 'error', text: passUi.error });
+    } finally {
+      setPasswordLoading(false);
+    }
   };
 
   const handleNameChange = (val: string) => {
@@ -769,11 +869,11 @@ export default function AdminDashboardClient({
                       <input
                         type="text"
                         required
-                        minLength={6}
+                        minLength={8}
                         dir="ltr"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="123456"
+                        placeholder="12345678"
                         className="w-full rounded-xl border border-[#B8CFB3] bg-[#FEFAF3] px-3.5 py-2.5 text-base text-[#1A1B1E] text-left focus:outline-none focus:ring-2 focus:ring-[#84A282]"
                       />
                     </div>
@@ -950,12 +1050,23 @@ export default function AdminDashboardClient({
                     >
                       {isActive ? t.admin.sub.activeBadge : t.admin.sub.trialBadge}
                     </span>
-                    <Link
-                      href="/pricing"
-                      className="rounded-xl bg-[#84A282] px-4 py-2 text-xs font-bold text-white hover:opacity-90 transition"
-                    >
-                      {isActive ? t.admin.sub.manageBtn : t.admin.sub.upgradeBtn}
-                    </Link>
+                    {paymentUrl ? (
+                      <a
+                        href={paymentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-xl bg-[#84A282] px-4 py-2 text-xs font-bold text-white hover:opacity-90 transition"
+                      >
+                        {isActive ? t.admin.sub.manageBtn : t.admin.sub.upgradeBtn}
+                      </a>
+                    ) : (
+                      <Link
+                        href="/pricing"
+                        className="rounded-xl bg-[#84A282] px-4 py-2 text-xs font-bold text-white hover:opacity-90 transition"
+                      >
+                        {isActive ? t.admin.sub.manageBtn : t.admin.sub.upgradeBtn}
+                      </Link>
+                    )}
                   </div>
                 </div>
 
@@ -998,12 +1109,23 @@ export default function AdminDashboardClient({
                       <AlertTriangle className="w-4 h-4 shrink-0" />
                       <span>{t.admin.sub.expiryWarn(daysLeft)}</span>
                     </div>
-                    <Link
-                      href="/pricing"
-                      className="shrink-0 inline-flex items-center justify-center rounded-xl bg-[#84A282] px-4 py-2 text-xs font-bold text-white hover:opacity-90 transition"
-                    >
-                      {t.admin.sub.renewNow}
-                    </Link>
+                    {paymentUrl ? (
+                      <a
+                        href={paymentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 inline-flex items-center justify-center rounded-xl bg-[#84A282] px-4 py-2 text-xs font-bold text-white hover:opacity-90 transition"
+                      >
+                        {t.admin.sub.renewNow}
+                      </a>
+                    ) : (
+                      <Link
+                        href="/pricing"
+                        className="shrink-0 inline-flex items-center justify-center rounded-xl bg-[#84A282] px-4 py-2 text-xs font-bold text-white hover:opacity-90 transition"
+                      >
+                        {t.admin.sub.renewNow}
+                      </Link>
+                    )}
                   </div>
                 )}
               </section>
@@ -1056,7 +1178,7 @@ export default function AdminDashboardClient({
             </div>
           )}
 
-          {/* 4. BRANDING & LANGUAGE TAB */}
+          {/* 4. BRANDING, LANGUAGE & PASSWORD TAB */}
           {activeTab === 'branding' && (
             <div className="space-y-6">
               <section className="rounded-2xl border border-[#B8CFB3] bg-white p-5 shadow-sm space-y-4">
@@ -1104,6 +1226,77 @@ export default function AdminDashboardClient({
                 {langStatus && (
                   <p className="text-xs font-bold text-[#84A282]">{langStatus}</p>
                 )}
+              </section>
+
+              {/* قسم تعيين / تغيير كلمة مرور المدير */}
+              <section className="rounded-2xl border border-[#B8CFB3] bg-white p-5 shadow-sm space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <KeyRound className="w-5 h-5 text-[#84A282]" />
+                  <div>
+                    <h2 className="text-lg font-bold text-[#1A1B1E]">
+                      {passUi.title}
+                    </h2>
+                    <p className="text-xs text-[#1A1B1E]/65">
+                      {passUi.desc}
+                    </p>
+                  </div>
+                </div>
+
+                {passwordMessage && (
+                  <div
+                    className={`rounded-xl px-4 py-3 text-sm font-bold ${
+                      passwordMessage.type === 'success'
+                        ? 'bg-[#84A282]/15 text-[#1A1B1E]'
+                        : 'bg-[#F6E2E9] text-[#1A1B1E]'
+                    }`}
+                  >
+                    {passwordMessage.text}
+                  </div>
+                )}
+
+                <form onSubmit={handleUpdateAdminPassword} className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs font-bold text-[#1A1B1E]">
+                        {passUi.newPass}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        dir="ltr"
+                        value={newAdminPassword}
+                        onChange={(e) => setNewAdminPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full rounded-xl border border-[#B8CFB3] bg-[#FEFAF3] px-3.5 py-2.5 text-base text-[#1A1B1E] text-left focus:outline-none focus:ring-2 focus:ring-[#84A282]"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs font-bold text-[#1A1B1E]">
+                        {passUi.confirmPass}
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={8}
+                        dir="ltr"
+                        value={confirmAdminPassword}
+                        onChange={(e) => setConfirmAdminPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full rounded-xl border border-[#B8CFB3] bg-[#FEFAF3] px-3.5 py-2.5 text-base text-[#1A1B1E] text-left focus:outline-none focus:ring-2 focus:ring-[#84A282]"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={passwordLoading}
+                    className="w-full sm:w-auto rounded-xl bg-[#84A282] px-6 py-2.5 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50 transition"
+                  >
+                    {passwordLoading ? passUi.saving : passUi.saveBtn}
+                  </button>
+                </form>
               </section>
 
               <BrandingSettingsForm
