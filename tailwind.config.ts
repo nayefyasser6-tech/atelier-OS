@@ -9,8 +9,12 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        atelier: {
+          bg: "#F8F9FA",
+          dark: "#1A1B1E",
+          border: "#E5E7EB",
+          muted: "#6B7280"
+        }
       },
     },
   },
