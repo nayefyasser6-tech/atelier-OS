@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, Menu, User, X } from 'lucide-react';
+import { LayoutDashboard, LogOut, Menu, User, X } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
 import { dictionary, type Locale } from '@/lib/i18n/dictionaries';
 import {
@@ -47,6 +47,12 @@ const WORKSPACE_LABEL: Record<Locale, string> = {
   ar: 'مساحة العمل',
   en: 'Workspace',
   tr: 'Çalışma Alanı',
+};
+
+const LOGOUT_LABEL: Record<Locale, string> = {
+  ar: 'خروج',
+  en: 'Log out',
+  tr: 'Çıkış',
 };
 
 interface PublicLayoutProps {
@@ -95,6 +101,14 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
       subscription.unsubscribe();
     };
   }, []);
+
+  const handleLogout = async () => {
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    setAuthUser(null);
+    setMobileMenuOpen(false);
+    router.refresh();
+  };
 
   const changeLang = (nextLang: PublicLang) => {
     setLang(nextLang);
@@ -148,20 +162,29 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
               </nav>
             </div>
 
-            <div className="flex items-center gap-4 md:gap-6">
+            <div className="flex items-center gap-3 md:gap-4">
               {authUser ? (
                 <>
                   <div className="hidden md:flex items-center gap-2 text-sm font-bold text-[#1A1B1E]">
                     <User className="w-4 h-4 text-[#84A282]" />
-                    <span className="max-w-[160px] truncate">{authUser.name}</span>
+                    <span className="max-w-[140px] truncate">{authUser.name}</span>
                   </div>
                   <Link
                     href="/workspace"
-                    className="hidden sm:inline-flex items-center gap-2 text-base font-bold bg-[#84A282] text-white px-6 py-2.5 rounded-lg hover:bg-[#6c876b] transition shadow-md"
+                    className="hidden sm:inline-flex items-center gap-2 text-sm md:text-base font-bold bg-[#84A282] text-white px-5 py-2.5 rounded-lg hover:bg-[#6c876b] transition shadow-md"
                   >
                     <LayoutDashboard className="w-4 h-4" />
                     <span>{WORKSPACE_LABEL[lang]}</span>
                   </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    title={LOGOUT_LABEL[lang]}
+                    className="hidden sm:inline-flex items-center gap-1.5 text-sm font-bold text-[#1A1B1E] bg-white border border-[#E5E0D8] px-3.5 py-2.5 rounded-lg hover:bg-[#F6E2E9]/60 transition"
+                  >
+                    <LogOut className="w-4 h-4 text-[#84A282]" />
+                    <span className="hidden md:inline">{LOGOUT_LABEL[lang]}</span>
+                  </button>
                 </>
               ) : (
                 <>
@@ -234,6 +257,14 @@ export default function PublicLayout({ children }: PublicLayoutProps) {
                       <LayoutDashboard className="w-4 h-4" />
                       <span>{WORKSPACE_LABEL[lang]}</span>
                     </Link>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg border border-[#E5E0D8] bg-white text-base font-bold text-[#1A1B1E] hover:bg-[#F6E2E9]/50 transition"
+                    >
+                      <LogOut className="w-4 h-4 text-[#84A282]" />
+                      <span>{LOGOUT_LABEL[lang]}</span>
+                    </button>
                   </>
                 ) : (
                   <>
