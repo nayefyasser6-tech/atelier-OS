@@ -23,6 +23,7 @@ interface TrackOrderClientProps {
     status: string;
     delivery_date: string | null;
     first_fitting_date: string | null;
+    is_fitting_rework?: boolean | null;
   };
   factory: {
     name: string | null;
@@ -41,6 +42,21 @@ const STEP_KEYS = [
   'final_qc',
   'ready',
 ] as const;
+
+const REWORK_BANNER: Record<PublicLang, { title: string; desc: string }> = {
+  ar: {
+    title: 'فستانك في مرحلة تعديلات البروفا',
+    desc: 'تم الانتهاء من التفصيل الأساسي، ويعمل الفريق حالياً على تنفيذ ملاحظات البروفا بدقة.',
+  },
+  tr: {
+    title: 'Elbiseniz Prova Tadilatı Aşamasında',
+    desc: 'Temel kesim tamamlandı, ekibimiz şu anda prova notlarınızı özenle uyguluyor.',
+  },
+  en: {
+    title: 'Your Dress Is in Fitting Adjustments',
+    desc: 'Initial tailoring is complete, and our team is now applying your fitting notes.',
+  },
+};
 
 function getStepIndex(status: string): number {
   switch (status) {
@@ -274,10 +290,24 @@ export default function TrackOrderClient({
             {tr.stepsTitle}
           </h2>
 
+          {order.is_fitting_rework && !isDelivered && (
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-start">
+              <p className="text-xs font-black text-amber-900">
+                {REWORK_BANNER[lang].title}
+              </p>
+              <p className="mt-0.5 text-[11px] font-medium text-amber-800">
+                {REWORK_BANNER[lang].desc}
+              </p>
+            </div>
+          )}
+
           <div className="space-y-3">
             {STEP_KEYS.map((stepKey, index) => {
-              const isCompleted = isDelivered || index < currentStepIndex;
-              const isCurrent = !isDelivered && index === currentStepIndex;
+              const isCompleted =
+                isDelivered ||
+                index < currentStepIndex ||
+                (Boolean(order.is_fitting_rework) && index <= 1);
+              const isCurrent = !isDelivered && !isCompleted && index === currentStepIndex;
 
               return (
                 <div key={stepKey} className="flex items-center gap-3">

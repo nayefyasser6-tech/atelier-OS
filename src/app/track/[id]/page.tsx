@@ -34,7 +34,7 @@ export default async function CustomerTrackPage({
   const { data: order } = await supabase
     .from('orders')
     .select(
-      'id, factory_id, customer_name, model_name, status, delivery_date, first_fitting_date'
+      'id, factory_id, customer_name, model_name, status, delivery_date, first_fitting_date, is_fitting_rework'
     )
     .eq('id', id)
     .single();

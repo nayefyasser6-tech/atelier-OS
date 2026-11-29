@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Archive, Trash2, CheckCircle2 } from 'lucide-react';
+import { Archive, Trash2, CheckCircle2, AlertTriangle } from 'lucide-react';
 import {
   markOrderDeliveredAction,
   deleteOrderAction,
@@ -15,27 +15,47 @@ interface OrderArchiveDeleteActionsProps {
   userRole: string;
 }
 
+const DELETE_STEPS_UI = {
+  ar: {
+    step1: 'تأكيد الحذف (1 من 2)',
+    step2: 'تأكيد نهائي: احذف الطلب الآن',
+    lockedNote: 'لا يمكن حذف الطلب أثناء مراحل الإنتاج',
+  },
+  tr: {
+    step1: 'Silmeyi Onayla (1/2)',
+    step2: 'Son Onay: Siparişi Kalıcı Sil',
+    lockedNote: 'Üretim aşamasındaki sipariş silinemez',
+  },
+  en: {
+    step1: 'Confirm Delete (1/2)',
+    step2: 'Final Confirm: Delete Permanently',
+    lockedNote: 'Orders cannot be deleted while in production',
+  },
+};
+
 export default function OrderArchiveDeleteActions({
   orderId,
   currentStatus,
   userRole,
 }: OrderArchiveDeleteActionsProps) {
-  const { t } = useWorkspaceLang();
+  const { t, lang } = useWorkspaceLang();
   const ad = t.archiveDelete;
+  const stepUi = DELETE_STEPS_UI[lang] || DELETE_STEPS_UI.ar;
 
   const router = useRouter();
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  // يظهر فقط للأدمن والمبيعات
   if (userRole !== 'admin' && userRole !== 'sales') {
     return null;
   }
 
   const canArchive = currentStatus === 'ready';
   const isDelivered = currentStatus === 'delivered';
+  // الحذف مسموح فقط قبل القص (pending) أو بعد التسليم (delivered)
+  const canDelete = currentStatus === 'pending' || currentStatus === 'delivered';
 
   const handleArchive = () => {
     setErrorMsg(null);
@@ -66,12 +86,9 @@ export default function OrderArchiveDeleteActions({
   return (
     <section className="rounded-2xl border border-[#B8CFB3] bg-white p-4 shadow-sm space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <span className="text-sm font-black text-[#1A1B1E]">
-          {ad.title}
-        </span>
+        <span className="text-sm font-black text-[#1A1B1E]">{ad.title}</span>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* حالة الأرشفة */}
           {isDelivered && (
             <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#84A282]/15 px-3 py-2 text-xs font-bold text-[#84A282]">
               <CheckCircle2 className="w-4 h-4" />
@@ -84,7 +101,7 @@ export default function OrderArchiveDeleteActions({
               type="button"
               onClick={() => {
                 setConfirmArchive(true);
-                setConfirmDelete(false);
+                setDeleteStep(0);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#84A282] px-4 py-2 text-xs font-bold text-white hover:opacity-90 transition"
             >
@@ -113,37 +130,61 @@ export default function OrderArchiveDeleteActions({
             </div>
           )}
 
-          {/* زر الحذف النهائي بخطوتين */}
-          {!confirmDelete ? (
-            <button
-              type="button"
-              onClick={() => {
-                setConfirmDelete(true);
-                setConfirmArchive(false);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8CFB3] px-3.5 py-2 text-xs font-bold text-[#1A1B1E]/80 hover:bg-[#F6E2E9] hover:text-[#1A1B1E] transition"
-            >
-              <Trash2 className="w-4 h-4" />
-              {ad.deleteBtn}
-            </button>
+          {/* زر الحذف النهائي بـ 3 خطوات (فقط قبل القص أو بعد التسليم) */}
+          {canDelete ? (
+            deleteStep === 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteStep(1);
+                  setConfirmArchive(false);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8CFB3] px-3.5 py-2 text-xs font-bold text-[#1A1B1E]/80 hover:bg-[#F6E2E9] hover:text-[#1A1B1E] transition"
+              >
+                <Trash2 className="w-4 h-4" />
+                {ad.deleteBtn}
+              </button>
+            ) : deleteStep === 1 ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDeleteStep(2)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F6E2E9] border border-rose-300 px-3.5 py-2 text-xs font-bold text-rose-900"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  {stepUi.step1}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteStep(0)}
+                  className="rounded-xl border border-[#B8CFB3] px-3 py-2 text-xs font-bold text-[#1A1B1E]"
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={handleDelete}
+                  className="rounded-xl bg-[#1A1B1E] px-3.5 py-2 text-xs font-bold text-white"
+                >
+                  {isPending ? ad.deleting : stepUi.step2}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteStep(0)}
+                  className="rounded-xl border border-[#B8CFB3] px-3 py-2 text-xs font-bold text-[#1A1B1E]"
+                >
+                  {t.common.cancel}
+                </button>
+              </div>
+            )
           ) : (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={isPending}
-                onClick={handleDelete}
-                className="rounded-xl bg-[#1A1B1E] px-3.5 py-2 text-xs font-bold text-white"
-              >
-                {isPending ? ad.deleting : ad.confirmDeleteBtn}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(false)}
-                className="rounded-xl border border-[#B8CFB3] px-3 py-2 text-xs font-bold text-[#1A1B1E]"
-              >
-                {t.common.cancel}
-              </button>
-            </div>
+            <span className="text-xs font-bold text-[#1A1B1E]/50">
+              {stepUi.lockedNote}
+            </span>
           )}
         </div>
       </div>

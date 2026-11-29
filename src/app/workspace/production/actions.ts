@@ -51,7 +51,9 @@ export async function performProductionAction(input: {
 
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id, status, factory_id, embellished_by')
+    .select(
+      'id, status, factory_id, is_fitting_rework, embellished_by, rework_embellished_by'
+    )
     .eq('id', orderId)
     .eq('factory_id', profile.factory_id)
     .single();
@@ -63,6 +65,7 @@ export async function performProductionAction(input: {
   const workerName = profile.full_name || 'موظف';
   const role = profile.role;
   const canFinalQc = Boolean(profile.can_final_qc);
+  const isRework = Boolean(order.is_fitting_rework);
 
   const updatePayload: Record<string, string | boolean | null> = {};
 
@@ -74,7 +77,11 @@ export async function performProductionAction(input: {
       return { success: false, error: 'الطلب ليس في مرحلة انتظار الخياطة.' };
     }
     updatePayload.status = 'sewing';
-    updatePayload.sewn_by = workerName;
+    if (isRework) {
+      updatePayload.rework_sewn_by = workerName;
+    } else {
+      updatePayload.sewn_by = workerName;
+    }
   } else if (action === 'finish_sewing') {
     if (role !== 'admin' && role !== 'tailor') {
       return { success: false, error: 'هذه العملية متاحة للخياط فقط.' };
@@ -83,7 +90,11 @@ export async function performProductionAction(input: {
       return { success: false, error: 'يجب بدء الخياطة أولاً.' };
     }
     updatePayload.status = 'embellishment';
-    updatePayload.sewn_by = workerName;
+    if (isRework) {
+      updatePayload.rework_sewn_by = workerName;
+    } else {
+      updatePayload.sewn_by = workerName;
+    }
   } else if (action === 'start_embellishment') {
     if (role !== 'admin' && role !== 'embellisher') {
       return { success: false, error: 'هذه العملية متاحة للمزيّن فقط.' };
@@ -91,7 +102,11 @@ export async function performProductionAction(input: {
     if (order.status !== 'embellishment') {
       return { success: false, error: 'الطلب ليس في مرحلة التزيين.' };
     }
-    updatePayload.embellished_by = workerName;
+    if (isRework) {
+      updatePayload.rework_embellished_by = workerName;
+    } else {
+      updatePayload.embellished_by = workerName;
+    }
   } else if (action === 'finish_embellishment') {
     if (role !== 'admin' && role !== 'embellisher') {
       return { success: false, error: 'هذه العملية متاحة للمزيّن فقط.' };
@@ -100,7 +115,11 @@ export async function performProductionAction(input: {
       return { success: false, error: 'الطلب ليس في مرحلة التزيين.' };
     }
     updatePayload.status = 'final_qc';
-    updatePayload.embellished_by = order.embellished_by || workerName;
+    if (isRework) {
+      updatePayload.rework_embellished_by = order.rework_embellished_by || workerName;
+    } else {
+      updatePayload.embellished_by = order.embellished_by || workerName;
+    }
   } else if (action === 'pass_final_qc') {
     if (role !== 'admin' && !(role === 'embellisher' && canFinalQc)) {
       return { success: false, error: 'لا تملك صلاحية اعتماد الفحص الأخير.' };
@@ -110,14 +129,22 @@ export async function performProductionAction(input: {
     }
     updatePayload.status = 'ready';
     updatePayload.is_fitting_rework = false;
-    updatePayload.qc_checked_by = workerName;
     updatePayload.qc_checked_at = new Date().toISOString();
+    if (isRework) {
+      updatePayload.rework_qc_checked_by = workerName;
+    } else {
+      updatePayload.qc_checked_by = workerName;
+    }
   } else if (action === 'send_to_fitting_rework') {
     if (role !== 'admin' && role !== 'sales') {
       return { success: false, error: 'هذه العملية متاحة للأدمن والمبيعات فقط.' };
     }
     updatePayload.status = 'cut_done';
     updatePayload.is_fitting_rework = true;
+    // تصفير فريق البروفا للجولة الجديدة مع الحفاظ على الفريق الأساسي كما هو
+    updatePayload.rework_sewn_by = null;
+    updatePayload.rework_embellished_by = null;
+    updatePayload.rework_qc_checked_by = null;
   }
 
   const { error: updateError } = await supabase

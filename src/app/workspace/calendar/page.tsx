@@ -25,7 +25,7 @@ export default async function CalendarPage() {
   const [{ data: orders }, { data: fittings }] = await Promise.all([
     supabase
       .from('orders')
-      .select('id, customer_name, model_name, status, delivery_date, first_fitting_date')
+      .select('id, customer_name, model_name, status, delivery_date, first_fitting_date, is_fitting_rework')
       .eq('factory_id', profile.factory_id),
     supabase
       .from('fittings_history')
@@ -37,6 +37,8 @@ export default async function CalendarPage() {
   const events: CalendarEvent[] = [];
 
   for (const order of orders ?? []) {
+    const hasFirstFitting = Boolean(order.first_fitting_date);
+
     if (order.delivery_date) {
       events.push({
         id: `delivery-${order.id}`,
@@ -47,6 +49,8 @@ export default async function CalendarPage() {
         date: order.delivery_date.split('T')[0],
         type: 'delivery',
         label: cp.deliveryEvent,
+        isCutterTarget: !hasFirstFitting,
+        isFittingRework: Boolean(order.is_fitting_rework),
       });
     }
     if (order.first_fitting_date) {
@@ -59,6 +63,8 @@ export default async function CalendarPage() {
         date: order.first_fitting_date.split('T')[0],
         type: 'fitting',
         label: cp.firstFittingEvent,
+        isCutterTarget: true,
+        isFittingRework: Boolean(order.is_fitting_rework),
       });
     }
   }
@@ -77,6 +83,8 @@ export default async function CalendarPage() {
       date: fitting.fitting_date.split('T')[0],
       type: 'fitting',
       label: stageLabels[fitting.stage] ?? cp.defaultFittingEvent,
+      isCutterTarget: false,
+      isFittingRework: Boolean(parentOrder.is_fitting_rework),
     });
   }
 

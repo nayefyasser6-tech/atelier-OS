@@ -18,6 +18,8 @@ export interface CalendarEvent {
   date: string;
   type: 'delivery' | 'fitting';
   label: string;
+  isCutterTarget: boolean;
+  isFittingRework: boolean;
 }
 
 interface MergedDayEvent {
@@ -29,6 +31,7 @@ interface MergedDayEvent {
   date: string;
   types: Array<'delivery' | 'fitting'>;
   labels: string[];
+  isFittingRework: boolean;
 }
 
 interface FactoryCalendarProps {
@@ -36,10 +39,21 @@ interface FactoryCalendarProps {
   userRole: string;
 }
 
+const VIEW_LABELS = {
+  ar: { month: 'شهري', week: 'أسبوعي', reworkLegend: 'تعديل بروفا' },
+  tr: { month: 'Aylık', week: 'Haftalık', reworkLegend: 'Prova Tadilatı' },
+  en: { month: 'Monthly', week: 'Weekly', reworkLegend: 'Fitting Rework' },
+};
+
 function toDateKey(year: number, monthIndex: number, day: number): string {
   const mm = String(monthIndex + 1).padStart(2, '0');
   const dd = String(day).padStart(2, '0');
   return `${year}-${mm}-${dd}`;
+}
+
+function parseDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
 }
 
 function formatLatinDate(dateKey: string): string {
@@ -49,14 +63,16 @@ function formatLatinDate(dateKey: string): string {
 }
 
 export default function FactoryCalendar({ events: initialEvents, userRole }: FactoryCalendarProps) {
-  const { t, dir } = useWorkspaceLang();
+  const { t, dir, lang } = useWorkspaceLang();
   const fc = t.factoryCalendar;
   const statusMap = t.statuses as Record<string, string>;
+  const viewUi = VIEW_LABELS[lang] || VIEW_LABELS.ar;
 
   const today = new Date();
   const todayKey = toDateKey(today.getFullYear(), today.getMonth(), today.getDate());
 
   const [events, setEvents] = useState<CalendarEvent[]>(initialEvents);
+  const [viewMode, setViewMode] = useState<'month' | 'week'>('month');
   const [currentYear, setCurrentYear] = useState<number>(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState<number>(today.getMonth());
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
@@ -65,6 +81,7 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
   const [actionError, setActionError] = useState<string | null>(null);
 
   const canCut = userRole === 'admin' || userRole === 'cutter';
+  const isCutter = userRole === 'cutter';
 
   async function handleAddToCutting(orderId: string) {
     setActionError(null);
@@ -83,10 +100,18 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
   }
 
   const filteredEvents = useMemo(() => {
-    if (filterType === 'all') return events;
-    if (filterType === 'pending_cut') return events.filter((e) => e.status === 'pending');
+    if (filterType === 'pending_cut') {
+      return events.filter((e) => e.status === 'pending' && e.isCutterTarget);
+    }
+    if (filterType === 'all') {
+      // للمفصّل: عرض موعد واحد فقط لكل طلب (البروفا الأولى إن وُجدت وإلا التسليم) ويبقى بعد القص بلون أحمر
+      if (isCutter) {
+        return events.filter((e) => e.isCutterTarget);
+      }
+      return events;
+    }
     return events.filter((e) => e.type === filterType);
-  }, [events, filterType]);
+  }, [events, filterType, isCutter]);
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, MergedDayEvent[]>();
@@ -106,6 +131,7 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
           date: ev.date,
           types: [ev.type],
           labels: [ev.label],
+          isFittingRework: ev.isFittingRework,
         });
       }
       map.set(ev.date, dayList);
@@ -117,14 +143,37 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
     const firstDayOfMonth = new Date(currentYear, currentMonth, 1);
     const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
     const startOffset = (firstDayOfMonth.getDay() + 1) % 7;
-    const cells: (number | null)[] = [];
+    const cells: (string | null)[] = [];
     for (let i = 0; i < startOffset; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(toDateKey(currentYear, currentMonth, d));
     while (cells.length % 7 !== 0) cells.push(null);
     return cells;
   }, [currentYear, currentMonth]);
 
-  function goToPrevMonth() {
+  const weekDays = useMemo(() => {
+    const anchor = parseDateKey(selectedDate);
+    const offsetFromSaturday = (anchor.getDay() + 1) % 7;
+    const start = new Date(anchor);
+    start.setDate(anchor.getDate() - offsetFromSaturday);
+
+    const days: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      days.push(toDateKey(d.getFullYear(), d.getMonth(), d.getDate()));
+    }
+    return days;
+  }, [selectedDate]);
+
+  function goToPrev() {
+    if (viewMode === 'week') {
+      const d = parseDateKey(selectedDate);
+      d.setDate(d.getDate() - 7);
+      setSelectedDate(toDateKey(d.getFullYear(), d.getMonth(), d.getDate()));
+      setCurrentYear(d.getFullYear());
+      setCurrentMonth(d.getMonth());
+      return;
+    }
     if (currentMonth === 0) {
       setCurrentMonth(11);
       setCurrentYear((y) => y - 1);
@@ -133,7 +182,15 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
     }
   }
 
-  function goToNextMonth() {
+  function goToNext() {
+    if (viewMode === 'week') {
+      const d = parseDateKey(selectedDate);
+      d.setDate(d.getDate() + 7);
+      setSelectedDate(toDateKey(d.getFullYear(), d.getMonth(), d.getDate()));
+      setCurrentYear(d.getFullYear());
+      setCurrentMonth(d.getMonth());
+      return;
+    }
     if (currentMonth === 11) {
       setCurrentMonth(0);
       setCurrentYear((y) => y + 1);
@@ -149,7 +206,30 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
     setSelectedDate(toDateKey(now.getFullYear(), now.getMonth(), now.getDate()));
   }
 
+  const displayedCells = viewMode === 'week' ? weekDays : calendarDays;
   const selectedDayEvents = eventsByDate.get(selectedDate) ?? [];
+
+  const getEventStyle = (ev: MergedDayEvent) => {
+    if (ev.status === 'pending') {
+      return {
+        dot: 'bg-emerald-500',
+        pill: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+        card: 'border-emerald-300 bg-emerald-50/40 hover:bg-white',
+      };
+    }
+    if (ev.isFittingRework && ev.status !== 'delivered') {
+      return {
+        dot: 'bg-amber-500',
+        pill: 'border-amber-300 bg-amber-50 text-amber-900',
+        card: 'border-amber-300 bg-amber-50/40 hover:bg-white',
+      };
+    }
+    return {
+      dot: 'bg-rose-500',
+      pill: 'border-rose-200 bg-rose-50 text-rose-900',
+      card: 'border-rose-200 bg-rose-50/40 hover:bg-white',
+    };
+  };
 
   return (
     <div className="space-y-5">
@@ -160,10 +240,10 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#B8CFB3] bg-white p-3.5 shadow-sm">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={goToPrevMonth}
+            onClick={goToPrev}
             aria-label={fc.prevMonth}
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#B8CFB3] bg-[#FEFAF3] text-neutral-800 transition-colors hover:bg-[#B8CFB3]/30"
           >
@@ -171,14 +251,20 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
           </button>
 
           <div className="min-w-[140px] text-center">
-            <span className="text-base font-black text-neutral-900 sm:text-lg">
-              {t.months[currentMonth]} <span dir="ltr">{currentYear}</span>
-            </span>
+            {viewMode === 'month' ? (
+              <span className="text-base font-black text-neutral-900 sm:text-lg">
+                {t.months[currentMonth]} <span dir="ltr">{currentYear}</span>
+              </span>
+            ) : (
+              <span dir="ltr" className="text-sm font-black text-neutral-900 sm:text-base">
+                {formatLatinDate(weekDays[0])} - {formatLatinDate(weekDays[6])}
+              </span>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={goToNextMonth}
+            onClick={goToNext}
             aria-label={fc.nextMonth}
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#B8CFB3] bg-[#FEFAF3] text-neutral-800 transition-colors hover:bg-[#B8CFB3]/30"
           >
@@ -192,6 +278,28 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
           >
             {fc.today}
           </button>
+
+          {/* زر التبديل بين الشهري والأسبوعي */}
+          <div className="ms-1 flex items-center rounded-lg border border-[#B8CFB3] bg-[#FEFAF3] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('month')}
+              className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors ${
+                viewMode === 'month' ? 'bg-[#84A282] text-white' : 'text-neutral-700 hover:bg-white'
+              }`}
+            >
+              {viewUi.month}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('week')}
+              className={`rounded-md px-2.5 py-1 text-xs font-bold transition-colors ${
+                viewMode === 'week' ? 'bg-[#84A282] text-white' : 'text-neutral-700 hover:bg-white'
+              }`}
+            >
+              {viewUi.week}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#B8CFB3] bg-[#FEFAF3] p-1">
@@ -246,6 +354,10 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
           {fc.legendAvailable}
         </span>
         <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+          {viewUi.reworkLegend}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
           {fc.legendBusy}
         </span>
@@ -261,23 +373,26 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
         </div>
 
         <div className={`grid grid-cols-7 divide-x ${dir === 'rtl' ? 'divide-x-reverse' : ''} divide-[#B8CFB3]/40`}>
-          {calendarDays.map((day, idx) => {
-            if (day === null) {
+          {displayedCells.map((dateKey, idx) => {
+            if (dateKey === null) {
               return (
                 <div key={`empty-${idx}`} className="min-h-[68px] border-b border-[#B8CFB3]/40 bg-[#FEFAF3]/40 sm:min-h-[110px]" />
               );
             }
 
-            const dateKey = toDateKey(currentYear, currentMonth, day);
+            const dayNumber = Number(dateKey.split('-')[2]);
             const dayEvents = eventsByDate.get(dateKey) ?? [];
             const isToday = dateKey === todayKey;
             const isSelected = dateKey === selectedDate;
+            const maxVisible = viewMode === 'week' ? 6 : 3;
 
             return (
               <div
                 key={dateKey}
                 onClick={() => setSelectedDate(dateKey)}
-                className={`min-h-[68px] cursor-pointer border-b border-[#B8CFB3]/40 p-1.5 transition-colors sm:min-h-[110px] sm:p-2 ${
+                className={`cursor-pointer border-b border-[#B8CFB3]/40 p-1.5 transition-colors sm:p-2 ${
+                  viewMode === 'week' ? 'min-h-[120px] sm:min-h-[180px]' : 'min-h-[68px] sm:min-h-[110px]'
+                } ${
                   isSelected ? 'bg-[#F6E2E9]/50 ring-2 ring-inset ring-[#84A282]' : 'hover:bg-[#FEFAF3]'
                 }`}
               >
@@ -288,7 +403,7 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
                       isToday ? 'bg-[#84A282] text-white' : 'text-neutral-800'
                     }`}
                   >
-                    {day}
+                    {dayNumber}
                   </span>
 
                   {dayEvents.length > 0 && (
@@ -303,31 +418,24 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
                     {dayEvents.slice(0, 4).map((ev) => (
                       <span
                         key={ev.key}
-                        className={`h-2 w-2 rounded-full ${ev.status === 'pending' ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                        className={`h-2 w-2 rounded-full ${getEventStyle(ev).dot}`}
                       />
                     ))}
                   </div>
                 )}
 
                 <div className="mt-1.5 hidden space-y-1 sm:block">
-                  {dayEvents.slice(0, 3).map((ev) => {
-                    const isAvailableForCut = ev.status === 'pending';
-                    return (
-                      <div
-                        key={ev.key}
-                        className={`truncate rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${
-                          isAvailableForCut
-                            ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                            : 'border-rose-200 bg-rose-50 text-rose-900'
-                        }`}
-                      >
-                        {ev.customerName}
-                      </div>
-                    );
-                  })}
-                  {dayEvents.length > 3 && (
+                  {dayEvents.slice(0, maxVisible).map((ev) => (
+                    <div
+                      key={ev.key}
+                      className={`truncate rounded-md border px-1.5 py-0.5 text-[11px] font-bold ${getEventStyle(ev).pill}`}
+                    >
+                      {ev.customerName}
+                    </div>
+                  ))}
+                  {dayEvents.length > maxVisible && (
                     <p className="px-1 text-[10px] font-bold text-neutral-500">
-                      {fc.moreEvents(dayEvents.length - 3)}
+                      {fc.moreEvents(dayEvents.length - maxVisible)}
                     </p>
                   )}
                 </div>
@@ -366,11 +474,7 @@ export default function FactoryCalendar({ events: initialEvents, userRole }: Fac
               return (
                 <div
                   key={ev.key}
-                  className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
-                    isAvailableForCut
-                      ? 'border-emerald-300 bg-emerald-50/40 hover:bg-white'
-                      : 'border-rose-200 bg-rose-50/40 hover:bg-white'
-                  }`}
+                  className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors ${getEventStyle(ev).card}`}
                 >
                   <Link href={`/workspace/orders/${ev.orderId}?from=calendar`} className="group flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1.5">

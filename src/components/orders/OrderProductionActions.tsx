@@ -15,6 +15,7 @@ interface OrderProductionActionsProps {
   role: string;
   canFinalQc: boolean;
   embellishedBy: string | null;
+  reworkEmbellishedBy: string | null;
   isFittingRework: boolean;
   fromSection?: string;
 }
@@ -25,6 +26,7 @@ export default function OrderProductionActions({
   role,
   canFinalQc,
   embellishedBy,
+  reworkEmbellishedBy,
   isFittingRework,
   fromSection,
 }: OrderProductionActionsProps) {
@@ -60,7 +62,11 @@ export default function OrderProductionActions({
       redirectTo: '/workspace/tailor',
     };
   } else if (status === 'embellishment' && (isEmbellishmentView || role === 'admin')) {
-    if (!embellishedBy) {
+    const hasStartedEmbellishment = isFittingRework
+      ? Boolean(reworkEmbellishedBy)
+      : Boolean(embellishedBy);
+
+    if (!hasStartedEmbellishment) {
       buttonConfig = {
         action: 'start_embellishment',
         label: pa.startEmbellishment,

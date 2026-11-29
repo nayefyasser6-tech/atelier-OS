@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
-import { ArrowRight, MessageCircle, Phone, UserCheck } from 'lucide-react';
+import { ArrowRight, MessageCircle, Phone, UserCheck, RotateCcw } from 'lucide-react';
 import { createClient } from '@/utils/supabase/server';
 import { getOrderStatusMeta } from '@/lib/constants/order-status';
 import { getWorkspaceDict } from '@/lib/i18n/workspace';
 import OrderBasicAccordion from '@/components/orders/OrderBasicAccordion';
+import OrderDatesEditor from '@/components/orders/OrderDatesEditor';
 import FittingCard, { type FittingRecord } from '@/components/orders/FittingCard';
 import NewFittingForm from '@/components/orders/NewFittingForm';
 import OrderProductionActions from '@/components/orders/OrderProductionActions';
@@ -15,6 +16,12 @@ function buildWhatsAppUrl(phone: string, message: string) {
   const cleaned = phone.replace(/[^\d]/g, '');
   return `https://wa.me/${cleaned}?text=${encodeURIComponent(message)}`;
 }
+
+const REWORK_TEAM_TITLE: Record<string, string> = {
+  ar: 'فريق تعديلات البروفا',
+  tr: 'Prova Tadilat Ekibi',
+  en: 'Fitting Rework Team',
+};
 
 export default async function OrderDetailsPage({
   params,
@@ -42,7 +49,8 @@ export default async function OrderDetailsPage({
   const factoryObj = Array.isArray(userProfile.factories)
     ? userProfile.factories[0]
     : userProfile.factories;
-  const t = getWorkspaceDict(factoryObj?.language);
+  const lang = factoryObj?.language || 'ar';
+  const t = getWorkspaceDict(lang);
 
   const canManageOrder =
     userProfile.role === 'admin' || userProfile.role === 'sales';
@@ -107,6 +115,12 @@ export default async function OrderDetailsPage({
     order.sewn_by ? { label: t.orderDetails.staffLabels.tailor, name: order.sewn_by } : null,
     order.embellished_by ? { label: t.orderDetails.staffLabels.embellisher, name: order.embellished_by } : null,
     order.qc_checked_by ? { label: t.orderDetails.staffLabels.qc, name: order.qc_checked_by } : null,
+  ].filter(Boolean) as { label: string; name: string }[];
+
+  const reworkStaffBadges = [
+    order.rework_sewn_by ? { label: t.orderDetails.staffLabels.tailor, name: order.rework_sewn_by } : null,
+    order.rework_embellished_by ? { label: t.orderDetails.staffLabels.embellisher, name: order.rework_embellished_by } : null,
+    order.rework_qc_checked_by ? { label: t.orderDetails.staffLabels.qc, name: order.rework_qc_checked_by } : null,
   ].filter(Boolean) as { label: string; name: string }[];
 
   return (
@@ -185,6 +199,14 @@ export default async function OrderDetailsPage({
           modelImages={modelImages}
         />
 
+        {canManageOrder && (
+          <OrderDatesEditor
+            orderId={order.id}
+            firstFittingDate={order.first_fitting_date || null}
+            deliveryDate={order.delivery_date || null}
+          />
+        )}
+
         {canManageOrder && <NewFittingForm orderId={order.id} />}
 
         <section className="space-y-3">
@@ -210,31 +232,58 @@ export default async function OrderDetailsPage({
           role={userProfile.role}
           canFinalQc={Boolean(userProfile.can_final_qc)}
           embellishedBy={order.embellished_by || null}
+          reworkEmbellishedBy={order.rework_embellished_by || null}
           isFittingRework={Boolean(order.is_fitting_rework)}
           fromSection={from}
         />
 
         {staffBadges.length > 0 && (
-          <section className="rounded-2xl border border-[#B8CFB3] bg-white p-4 shadow-sm">
-            <h2 className="mb-3 flex items-center gap-2 text-xs font-black text-neutral-500">
-              <UserCheck className="h-4 w-4 text-[#84A282]" />
-              <span>{t.orderDetails.workTeamTitle}</span>
-            </h2>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-              {staffBadges.map((item) => (
-                <div
-                  key={item.label}
-                  className="rounded-xl border border-[#B8CFB3]/70 bg-[#FEFAF3] px-3 py-2"
-                >
-                  <p className="text-[11px] font-bold text-neutral-500">
-                    {item.label}
-                  </p>
-                  <p className="mt-0.5 truncate text-xs font-black text-neutral-900">
-                    {item.name}
-                  </p>
-                </div>
-              ))}
+          <section className="rounded-2xl border border-[#B8CFB3] bg-white p-4 shadow-sm space-y-4">
+            <div>
+              <h2 className="mb-3 flex items-center gap-2 text-xs font-black text-neutral-500">
+                <UserCheck className="h-4 w-4 text-[#84A282]" />
+                <span>{t.orderDetails.workTeamTitle}</span>
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+                {staffBadges.map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-xl border border-[#B8CFB3]/70 bg-[#FEFAF3] px-3 py-2"
+                  >
+                    <p className="text-[11px] font-bold text-neutral-500">
+                      {item.label}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs font-black text-neutral-900">
+                      {item.name}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
+
+            {reworkStaffBadges.length > 0 && (
+              <div className="border-t border-[#B8CFB3]/50 pt-3">
+                <h3 className="mb-2.5 flex items-center gap-2 text-xs font-black text-rose-900">
+                  <RotateCcw className="h-3.5 w-3.5 text-rose-700" />
+                  <span>{REWORK_TEAM_TITLE[lang] || REWORK_TEAM_TITLE.ar}</span>
+                </h3>
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  {reworkStaffBadges.map((item) => (
+                    <div
+                      key={`rework-${item.label}`}
+                      className="rounded-xl border border-rose-200 bg-[#F6E2E9]/50 px-3 py-2"
+                    >
+                      <p className="text-[11px] font-bold text-rose-900/70">
+                        {item.label}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs font-black text-neutral-900">
+                        {item.name}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         )}
 
