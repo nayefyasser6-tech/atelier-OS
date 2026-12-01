@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -17,6 +17,19 @@ export const metadata: Metadata = {
   title: "مَشغَل OS | Atelier OS",
   description:
     "نظام سحابي متكامل لإدارة مصانع الخياطة ومشاغل الأزياء وتتبع الطلبات | Cloud SaaS for Garment Factories & Ateliers",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Atelier OS",
+  },
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/icon-192.png",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#84A282",
 };
 
 export default function RootLayout({
